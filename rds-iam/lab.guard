@@ -1,0 +1,23 @@
+# Focused lab invariants, not a comprehensive compliance framework.
+rule aurora_iam_and_encryption {
+  Resources.Cluster.Properties.EnableIAMDatabaseAuthentication == true
+  Resources.Cluster.Properties.StorageEncrypted == true
+  Resources.Writer.Properties.PubliclyAccessible == false
+}
+rule private_client {
+  Resources.SubnetA.Properties.MapPublicIpOnLaunch == false
+  Resources.SubnetB.Properties.MapPublicIpOnLaunch == false
+  Resources.Client.Properties.KeyName !exists
+  Resources.Client.Properties.MetadataOptions.HttpTokens == 'required'
+  Resources.Client.Properties.BlockDeviceMappings[*].Ebs.Encrypted == true
+  Resources.*[ Type == 'AWS::EC2::InternetGateway' ] empty
+  Resources.*[ Type == 'AWS::EC2::NatGateway' ] empty
+  Resources.*[ Type == 'AWS::EC2::EIP' ] empty
+}
+rule database_ingress {
+  Resources.DatabaseIngress.Properties.FromPort == 3306
+  Resources.DatabaseIngress.Properties.ToPort == 3306
+  Resources.DatabaseIngress.Properties.CidrIp !exists
+  Resources.DatabaseIngress.Properties.CidrIpv6 !exists
+  Resources.DatabaseIngress.Properties.SourceSecurityGroupId exists
+}

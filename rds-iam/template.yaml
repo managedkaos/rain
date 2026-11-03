@@ -1,0 +1,279 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Aurora MySQL IAM authentication lab with a private SSM client and no internet gateway or SSH access.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref: [{at: README.md, has: Lab setup and security constraints}]
+Parameters:
+  EngineVersion:
+    Type: String
+    Default: 8.0.mysql_aurora.3.10.6
+    AllowedPattern: '8\.0\.mysql_aurora\.3\.[0-9]+\.[0-9]+'
+    Description: Aurora MySQL 3 version available in the target Region.
+  DBInstanceClass:
+    Type: String
+    Default: db.t4g.medium
+    AllowedValues: [db.t4g.medium, db.t4g.large, db.r6g.large]
+    Description: Small provisioned Aurora writer; availability varies by Region.
+  InstanceType:
+    Description: The size to use for the EC2 instance (matches ../ec2/amazon-linux-2023.yml)
+    Type: String
+    AllowedValues: [t3.small, t3.medium, t3.large, t3.xlarge, t3.2xlarge]
+    Default: t3.medium
+    ConstraintDescription: Must be a valid EC2 instance type.
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.42.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: false
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.42.0.64/26
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+  RouteAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetA
+      RouteTableId: !Ref RouteTable
+  RouteAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetB
+      RouteTableId: !Ref RouteTable
+  # Both EC2 and Aurora share this SG. Self ingress is an explicit separate rule.
+  LabSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Shared private database and client security group
+      VpcId: !Ref VPC
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          CidrIp: 10.42.0.0/24
+        # HTTPS reaches interface endpoints and regional S3 through its gateway endpoint.
+        # There is no default route, NAT, internet gateway, or public IP.
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+  DatabaseIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt LabSG.GroupId
+      SourceSecurityGroupId: !GetAtt LabSG.GroupId
+      IpProtocol: tcp
+      FromPort: 3306
+      ToPort: 3306
+  EndpointSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private AWS API HTTPS from lab clients only
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !GetAtt LabSG.GroupId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 127.0.0.1/32
+  SSMEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref VPC
+      VpcEndpointType: Interface
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.ssm
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref SubnetA]
+      SecurityGroupIds: [!GetAtt EndpointSG.GroupId]
+  SSMMessagesEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref VPC
+      VpcEndpointType: Interface
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.ssmmessages
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref SubnetA]
+      SecurityGroupIds: [!GetAtt EndpointSG.GroupId]
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref VPC
+      VpcEndpointType: Gateway
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      RouteTableIds: [!Ref RouteTable]
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Two private AZs required by Aurora
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+  DBParameters:
+    Type: AWS::RDS::DBClusterParameterGroup
+    Properties:
+      Description: Require TLS for all MySQL connections
+      Family: aurora-mysql8.0
+      Parameters:
+        require_secure_transport: 'ON'
+  # Disposable lab data only. Stack deletion deletes the database without a snapshot.
+  Cluster:
+    Type: AWS::RDS::DBCluster
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Engine: aurora-mysql
+      EngineVersion: !Ref EngineVersion
+      DatabaseName: iamlab
+      MasterUsername: clusteradmin
+      ManageMasterUserPassword: true
+      EnableIAMDatabaseAuthentication: true
+      StorageEncrypted: true
+      BackupRetentionPeriod: 1
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      DBClusterParameterGroupName: !Ref DBParameters
+      VpcSecurityGroupIds: [!GetAtt LabSG.GroupId]
+      Port: 3306
+      DeletionProtection: false
+  Writer:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBClusterIdentifier: !Ref Cluster
+      Engine: aurora-mysql
+      DBInstanceClass: !Ref DBInstanceClass
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+  # IAM users assume roles; they are not attached to roles like instance profiles.
+  LabUser:
+    Type: AWS::IAM::User
+  DBAdminRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !GetAtt LabUser.Arn
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ConnectAsDatabaseAdministrator
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: rds-db:connect
+                Resource: !Sub arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${Cluster.DBClusterResourceId}/iam_admin
+  UserAssumeRolePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: AssumeDatabaseAdministrator
+      Users: [!Ref LabUser]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Resource: !GetAtt DBAdminRole.Arn
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Path: /
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ConnectAsDatabaseAdministrator
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: rds-db:connect
+                Resource: !Sub arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${Cluster.DBClusterResourceId}/iam_admin
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /
+      Roles: [!Ref EC2Role]
+  Client:
+    Type: AWS::EC2::Instance
+    DependsOn: [SSMEndpoint, SSMMessagesEndpoint, S3Endpoint, RouteAssociationA]
+    Properties:
+      ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-x86_64}}'
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SubnetId: !Ref SubnetA
+      SecurityGroupIds: [!GetAtt LabSG.GroupId]
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 50
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          exec > >(tee /var/log/user-data.log) 2>&1
+          set -euxo pipefail
+          systemctl enable --now amazon-ssm-agent
+          # AL2023 repositories are reachable through the regional S3 gateway endpoint.
+          dnf install -y mariadb105
+          cat > /etc/profile.d/iam-lab.sh <<'ENV'
+          export DB_HOST='${Cluster.Endpoint.Address}'
+          export AWS_DEFAULT_REGION='${AWS::Region}'
+          ENV
+Outputs:
+  DatabaseEndpoint:
+    Description: Writer hostname; use this exact hostname when signing IAM tokens
+    Value: !GetAtt Cluster.Endpoint.Address
+  MasterSecretArn:
+    Description: Retrieve with your operator identity for the one-time SQL bootstrap
+    Value: !GetAtt Cluster.MasterUserSecret.SecretArn
+  ClientInstanceId:
+    Description: SSM session target
+    Value: !Ref Client
+  DatabaseAdminRoleArn:
+    Description: Role the lab IAM user can assume
+    Value: !GetAtt DBAdminRole.Arn
+  LabUserName:
+    Description: IAM user created without a console password or access keys
+    Value: !Ref LabUser
+  StartSessionCommand:
+    Description: Run as an operator authorized for Session Manager
+    Value: !Sub aws ssm start-session --region ${AWS::Region} --target ${Client}
+  TerminalURL:
+    Description: Open an SSM terminal in the AWS console
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Client}?region=${AWS::Region}
