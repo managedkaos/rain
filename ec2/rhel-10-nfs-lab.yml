@@ -1,0 +1,518 @@
+---
+Description: >-
+  A RHEL 10 NFSv4 lab server and client with Systems Manager access, a serial GRUB menu,
+  and automatic shutdown after 24 hours of uptime.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  VpcId:
+    Description: Default VPC in the deployment region, with DNS support and DNS hostnames enabled
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-099756a148825974e
+
+  DomainName:
+    Description: Private DNS domain for the lab, without a trailing dot
+    Type: String
+    Default: lab.test
+    MaxLength: 57
+    AllowedPattern: '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?'
+
+  InstanceType:
+    Description: The size to use for both EC2 instances
+    Type: String
+    AllowedValues:
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+      - t3.2xlarge
+    Default: t3.small
+    ConstraintDescription: Must be a valid EC2 instance type.
+
+Mappings:
+  Rhel10Amis:
+    ap-northeast-1:
+      ImageId: ami-00e8676cfe0ef99fc # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ap-northeast-2:
+      ImageId: ami-048a8d765ba022c06 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ap-northeast-3:
+      ImageId: ami-0d46d873152396a3e # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ap-south-1:
+      ImageId: ami-031571d96a523c13c # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ap-southeast-1:
+      ImageId: ami-0b27b9fc2d80a5994 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ap-southeast-2:
+      ImageId: ami-038d6a7028f193ca3 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    ca-central-1:
+      ImageId: ami-095ad753ac5ca236c # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    eu-central-1:
+      ImageId: ami-0b348f2105aa435e2 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    eu-north-1:
+      ImageId: ami-056c4e476cc25fa6b # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    eu-west-1:
+      ImageId: ami-033a096698c09b8fe # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    eu-west-2:
+      ImageId: ami-05c207fc20e2df5a5 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    eu-west-3:
+      ImageId: ami-05a5bcc36e34f89d9 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    sa-east-1:
+      ImageId: ami-0401afbad91b875a9 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    us-east-1:
+      ImageId: ami-01f2f167c9ddf2023 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    us-east-2:
+      ImageId: ami-0c5f399f75682e739 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    us-west-1:
+      ImageId: ami-039da497b76cff604 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+    us-west-2:
+      ImageId: ami-02931abdb8ff28d82 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Path: /
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /
+      Roles:
+        - !Ref Role
+
+  LabZone:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: !Ref DomainName
+      VPCs:
+        - VPCId: !Ref VpcId
+          VPCRegion: !Ref AWS::Region
+
+  ClientSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: NFS lab client with no inbound access
+
+  ServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: Allow NFSv4 from the lab client
+      SecurityGroupIngress:
+        - SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+
+  Server:
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT15M
+    Type: AWS::EC2::Instance
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Configure the GRUB console and uptime limit inside the guest during bootstrap.
+        must:
+          - Preserve unrelated settings in /etc/default/grub.
+          - Regenerate /boot/grub2/grub.cfg for the next boot.
+          - Guest shutdown must stop the EBS-backed instance.
+      AWS::CloudFormation::Init:
+        configSets:
+          application_installation:
+            - install_cfn
+            - install_apps
+            - configure_guest
+        install_cfn:
+          files:
+            /etc/cfn/cfn-hup.conf:
+              content: !Sub |
+                [main]
+                stack=${AWS::StackId}
+                region=${AWS::Region}
+              mode: "000400"
+              owner: root
+              group: root
+            /etc/cfn/hooks.d/cfn-auto-reloader.conf:
+              content: !Sub |
+                [cfn-auto-reloader-hook]
+                triggers=post.update
+                path=Resources.Server.Metadata.AWS::CloudFormation::Init
+                action=/opt/aws/bin/cfn-init -v
+                      --stack ${AWS::StackName}
+                      --resource Server
+                      --configsets application_installation
+                      --region ${AWS::Region}
+              mode: "000400"
+              owner: root
+              group: root
+            /lib/systemd/system/cfn-hup.service:
+              content: |
+                [Unit]
+                Description=cfn-hup daemon
+                After=network.target
+
+                [Service]
+                Type=simple
+                ExecStart=/opt/aws/bin/cfn-hup
+                Restart=always
+
+                [Install]
+                WantedBy=multi-user.target
+              mode: "000644"
+              owner: root
+              group: root
+          commands:
+            00cfn_hup_daemon_reload:
+              command: systemctl daemon-reload
+            01cfn_hup_enable:
+              command: systemctl enable cfn-hup.service
+            02cfn_hup_start:
+              command: systemctl start cfn-hup.service
+        install_apps:
+          packages:
+            yum:
+              git: []
+              nfs-utils: []
+              python3-pip: []
+          commands:
+            01_install_ssm_agent:
+              command: !Sub yum install -y https://s3.${AWS::Region}.amazonaws.com/amazon-ssm-${AWS::Region}/latest/linux_amd64/amazon-ssm-agent.rpm
+            02_enable_ssm_agent:
+              command: systemctl enable amazon-ssm-agent && systemctl start amazon-ssm-agent
+        configure_guest:
+          files:
+            /etc/cloud/cloud.cfg.d/99-lab-hostname.cfg:
+              content: |
+                preserve_hostname: true
+            /etc/cfn/grub-console.conf:
+              content: |
+                #GRUB_TERMINAL_OUTPUT
+                GRUB_TIMEOUT=20
+                GRUB_TIMEOUT_STYLE=menu
+                GRUB_ENABLE_BLSCFG=false
+                GRUB_TERMINAL="console serial"
+                GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
+              mode: "000644"
+              owner: root
+              group: root
+            /etc/systemd/system/uptime-poweroff.timer:
+              content: |
+                [Unit]
+                Description=Power off after 24 hours of uptime
+
+                [Timer]
+                OnBootSec=24h
+                AccuracySec=1s
+
+                [Install]
+                WantedBy=timers.target
+              mode: "000644"
+              owner: root
+              group: root
+            /etc/systemd/system/uptime-poweroff.service:
+              content: |
+                [Unit]
+                Description=Power off the instance
+
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/bin/systemctl isolate poweroff.target
+              mode: "000644"
+              owner: root
+              group: root
+          commands:
+            01_configure_grub:
+              command: |
+                #!/bin/bash -e
+                sed -Ei \
+                  -e '/^[[:space:]]*#?[[:space:]]*GRUB_TERMINAL_OUTPUT([[:space:]]*=|[[:space:]]*$)/d' \
+                  -e '/^[[:space:]]*GRUB_(TIMEOUT|TIMEOUT_STYLE|ENABLE_BLSCFG|TERMINAL|SERIAL_COMMAND)[[:space:]]*=/d' \
+                  /etc/default/grub
+                cat /etc/cfn/grub-console.conf >> /etc/default/grub
+                grub2-mkconfig -o /boot/grub2/grub.cfg
+                grub2-editenv - unset menu_auto_hide
+            02_reload_systemd:
+              command: systemctl daemon-reload
+            03_enable_poweroff_timer:
+              command: systemctl enable --now uptime-poweroff.timer
+            04_set_hostname:
+              command: !Sub hostnamectl set-hostname server.${DomainName}
+    Properties:
+      InstanceType: !Ref InstanceType
+      InstanceInitiatedShutdownBehavior: stop
+      ImageId: !FindInMap [Rhel10Amis, !Ref "AWS::Region", ImageId]
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 50
+            VolumeType: gp3
+            DeleteOnTermination: true
+      IamInstanceProfile: !Ref Profile
+      SecurityGroupIds:
+        - !GetAtt ServerSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-nfs-server
+      UserData: !Base64
+        Fn::Sub: |
+          #!/bin/bash -xe
+          exec > >(tee /var/log/user-data.log) 2>&1
+
+          yum update -y
+          yum install -y python3-pip
+
+          pip3 install https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
+
+          mkdir -p /opt/aws/bin
+          for f in cfn-init cfn-hup cfn-signal; do
+            ln -sf /usr/local/bin/$f /opt/aws/bin/$f
+          done
+
+          init_status=0
+          /opt/aws/bin/cfn-init -v \
+            --stack ${AWS::StackName} \
+            --region ${AWS::Region} \
+            --resource Server \
+            --configsets application_installation || init_status=$?
+
+          /opt/aws/bin/cfn-signal -e "$init_status" \
+            --stack ${AWS::StackName} \
+            --region ${AWS::Region} \
+            --resource Server
+
+  Client:
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT15M
+    Type: AWS::EC2::Instance
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Configure the GRUB console and uptime limit inside the guest during bootstrap.
+        must:
+          - Preserve unrelated settings in /etc/default/grub.
+          - Regenerate /boot/grub2/grub.cfg for the next boot.
+          - Guest shutdown must stop the EBS-backed instance.
+      AWS::CloudFormation::Init:
+        configSets:
+          application_installation:
+            - install_cfn
+            - install_apps
+            - configure_guest
+        install_cfn:
+          files:
+            /etc/cfn/cfn-hup.conf:
+              content: !Sub |
+                [main]
+                stack=${AWS::StackId}
+                region=${AWS::Region}
+              mode: "000400"
+              owner: root
+              group: root
+            /etc/cfn/hooks.d/cfn-auto-reloader.conf:
+              content: !Sub |
+                [cfn-auto-reloader-hook]
+                triggers=post.update
+                path=Resources.Client.Metadata.AWS::CloudFormation::Init
+                action=/opt/aws/bin/cfn-init -v
+                      --stack ${AWS::StackName}
+                      --resource Client
+                      --configsets application_installation
+                      --region ${AWS::Region}
+              mode: "000400"
+              owner: root
+              group: root
+            /lib/systemd/system/cfn-hup.service:
+              content: |
+                [Unit]
+                Description=cfn-hup daemon
+                After=network.target
+
+                [Service]
+                Type=simple
+                ExecStart=/opt/aws/bin/cfn-hup
+                Restart=always
+
+                [Install]
+                WantedBy=multi-user.target
+              mode: "000644"
+              owner: root
+              group: root
+          commands:
+            00cfn_hup_daemon_reload:
+              command: systemctl daemon-reload
+            01cfn_hup_enable:
+              command: systemctl enable cfn-hup.service
+            02cfn_hup_start:
+              command: systemctl start cfn-hup.service
+        install_apps:
+          packages:
+            yum:
+              git: []
+              nfs-utils: []
+              python3-pip: []
+          commands:
+            01_install_ssm_agent:
+              command: !Sub yum install -y https://s3.${AWS::Region}.amazonaws.com/amazon-ssm-${AWS::Region}/latest/linux_amd64/amazon-ssm-agent.rpm
+            02_enable_ssm_agent:
+              command: systemctl enable amazon-ssm-agent && systemctl start amazon-ssm-agent
+        configure_guest:
+          files:
+            /etc/cloud/cloud.cfg.d/99-lab-hostname.cfg:
+              content: |
+                preserve_hostname: true
+            /etc/cfn/grub-console.conf:
+              content: |
+                #GRUB_TERMINAL_OUTPUT
+                GRUB_TIMEOUT=20
+                GRUB_TIMEOUT_STYLE=menu
+                GRUB_ENABLE_BLSCFG=false
+                GRUB_TERMINAL="console serial"
+                GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
+              mode: "000644"
+              owner: root
+              group: root
+            /etc/systemd/system/uptime-poweroff.timer:
+              content: |
+                [Unit]
+                Description=Power off after 24 hours of uptime
+
+                [Timer]
+                OnBootSec=24h
+                AccuracySec=1s
+
+                [Install]
+                WantedBy=timers.target
+              mode: "000644"
+              owner: root
+              group: root
+            /etc/systemd/system/uptime-poweroff.service:
+              content: |
+                [Unit]
+                Description=Power off the instance
+
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/bin/systemctl isolate poweroff.target
+              mode: "000644"
+              owner: root
+              group: root
+          commands:
+            01_configure_grub:
+              command: |
+                #!/bin/bash -e
+                sed -Ei \
+                  -e '/^[[:space:]]*#?[[:space:]]*GRUB_TERMINAL_OUTPUT([[:space:]]*=|[[:space:]]*$)/d' \
+                  -e '/^[[:space:]]*GRUB_(TIMEOUT|TIMEOUT_STYLE|ENABLE_BLSCFG|TERMINAL|SERIAL_COMMAND)[[:space:]]*=/d' \
+                  /etc/default/grub
+                cat /etc/cfn/grub-console.conf >> /etc/default/grub
+                grub2-mkconfig -o /boot/grub2/grub.cfg
+                grub2-editenv - unset menu_auto_hide
+            02_reload_systemd:
+              command: systemctl daemon-reload
+            03_enable_poweroff_timer:
+              command: systemctl enable --now uptime-poweroff.timer
+            04_set_hostname:
+              command: !Sub hostnamectl set-hostname client.${DomainName}
+    Properties:
+      InstanceType: !Ref InstanceType
+      InstanceInitiatedShutdownBehavior: stop
+      ImageId: !FindInMap [Rhel10Amis, !Ref "AWS::Region", ImageId]
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 50
+            VolumeType: gp3
+            DeleteOnTermination: true
+      IamInstanceProfile: !Ref Profile
+      SecurityGroupIds:
+        - !GetAtt ClientSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-nfs-client
+      UserData: !Base64
+        Fn::Sub: |
+          #!/bin/bash -xe
+          exec > >(tee /var/log/user-data.log) 2>&1
+
+          yum update -y
+          yum install -y python3-pip
+
+          pip3 install https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
+
+          mkdir -p /opt/aws/bin
+          for f in cfn-init cfn-hup cfn-signal; do
+            ln -sf /usr/local/bin/$f /opt/aws/bin/$f
+          done
+
+          init_status=0
+          /opt/aws/bin/cfn-init -v \
+            --stack ${AWS::StackName} \
+            --region ${AWS::Region} \
+            --resource Client \
+            --configsets application_installation || init_status=$?
+
+          /opt/aws/bin/cfn-signal -e "$init_status" \
+            --stack ${AWS::StackName} \
+            --region ${AWS::Region} \
+            --resource Client
+
+  ServerElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref Server
+
+  ClientElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref Client
+
+  ServerRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref LabZone
+      Name: !Sub server.${DomainName}.
+      Type: A
+      TTL: '60'
+      ResourceRecords:
+        - !GetAtt Server.PrivateIp
+
+  ClientRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref LabZone
+      Name: !Sub client.${DomainName}.
+      Type: A
+      TTL: '60'
+      ResourceRecords:
+        - !GetAtt Client.PrivateIp
+
+Outputs:
+  ClientHostname:
+    Value: !Sub client.${DomainName}
+  ServerHostname:
+    Value: !Sub server.${DomainName}
+  ServerPrivateIp:
+    Value: !GetAtt Server.PrivateIp
+  ServerTerminalURL:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Server}?region=${AWS::Region}
+  ServerSsmCommand:
+    Value: !Sub aws ssm start-session --target ${Server}
+  ClientPrivateIp:
+    Value: !GetAtt Client.PrivateIp
+  ClientTerminalURL:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Client}?region=${AWS::Region}
+  ClientSsmCommand:
+    Value: !Sub aws ssm start-session --target ${Client}

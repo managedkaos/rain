@@ -14,9 +14,50 @@ Parameters:
     Default: t3.medium
     ConstraintDescription: Must be a valid EC2 instance type.
   ImageId:
-    Description: RHEL 8 AMI ID (region-specific, no SSM parameter available for RHEL)
-    Type: AWS::EC2::Image::Id
-    Default: ami-0a66562a4c689c401
+    Description: Optional RHEL 8 AMI override. Leave blank to use the regional default.
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^ami-([0-9a-f]{8}|[0-9a-f]{17})$'
+
+Conditions:
+  UseRegionalImage: !Equals [!Ref ImageId, '']
+
+Mappings:
+  Rhel8Amis:
+    ap-northeast-1:
+      ImageId: ami-0f6d0e1a535a7e8ae # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ap-northeast-2:
+      ImageId: ami-0dd6cd2ab08196eff # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ap-northeast-3:
+      ImageId: ami-0394bff7b65f2447f # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ap-south-1:
+      ImageId: ami-02e76a16676986b9e # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ap-southeast-1:
+      ImageId: ami-0fb48b3eb43f96143 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ap-southeast-2:
+      ImageId: ami-02560a94f7981ab66 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    ca-central-1:
+      ImageId: ami-073b47bf06bec7f38 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    eu-central-1:
+      ImageId: ami-028f9a3e3919c645c # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    eu-north-1:
+      ImageId: ami-0883a94f54d493d32 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    eu-west-1:
+      ImageId: ami-011fcedbad79a4e4c # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    eu-west-2:
+      ImageId: ami-08f431a91327b8fb7 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    eu-west-3:
+      ImageId: ami-07d7ca03fcb9004d3 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    sa-east-1:
+      ImageId: ami-0be453e86214ded2b # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    us-east-1:
+      ImageId: ami-07bf2f95339b0fb87 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    us-east-2:
+      ImageId: ami-0b1987acca1cc4089 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    us-west-1:
+      ImageId: ami-0e4c012a583c154c5 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
+    us-west-2:
+      ImageId: ami-015e23240e6809503 # RHEL-8.10.0_HVM-20261201-x86_64-2357-Hourly2-GP3
 
 Resources:
   Role:
@@ -120,7 +161,10 @@ Resources:
               command: systemctl enable amazon-ssm-agent && systemctl start amazon-ssm-agent
     Properties:
       InstanceType: !Ref InstanceType
-      ImageId: !Ref ImageId
+      ImageId: !If
+        - UseRegionalImage
+        - !FindInMap [Rhel8Amis, !Ref "AWS::Region", ImageId]
+        - !Ref ImageId
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
           Ebs:
