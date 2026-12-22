@@ -239,7 +239,7 @@ Resources:
           exec > >(tee /var/log/user-data.log) 2>&1
 
           yum update -y
-          yum install -y python3-pip
+          yum install -y python3-pip vim-enhanced
 
           pip3 install https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
 
