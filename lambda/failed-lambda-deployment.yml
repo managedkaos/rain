@@ -35,6 +35,11 @@ Resources:
 
   LambdaFunction:
     Type: AWS::Lambda::Function
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks:
+            - E3663  # AWS_REGION intentionally triggers a deployment failure.
     Properties:
       Description: The "production" environment for the Python-based API.
       FunctionName: !Sub ${AWS::StackName}
