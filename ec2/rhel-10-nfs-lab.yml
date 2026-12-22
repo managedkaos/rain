@@ -116,6 +116,41 @@ Resources:
           IpProtocol: tcp
           FromPort: 2049
           ToPort: 2049
+        - Description: RPCBind from the lab client
+          SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: tcp
+          FromPort: 111
+          ToPort: 111
+        - Description: RPCBind from the lab client
+          SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: udp
+          FromPort: 111
+          ToPort: 111
+        - Description: mountd from the lab client
+          SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: tcp
+          FromPort: 20048
+          ToPort: 20048
+        - Description: mountd from the lab client
+          SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: udp
+          FromPort: 20048
+          ToPort: 20048
+        - Description: Ping from the lab client
+          SourceSecurityGroupId: !GetAtt ClientSecurityGroup.GroupId
+          IpProtocol: icmp
+          FromPort: 8
+          ToPort: 0
+
+  ClientPingFromServer:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      Description: Ping from the lab server
+      GroupId: !GetAtt ClientSecurityGroup.GroupId
+      SourceSecurityGroupId: !GetAtt ServerSecurityGroup.GroupId
+      IpProtocol: icmp
+      FromPort: 8
+      ToPort: 0
 
   Server:
     CreationPolicy:
@@ -504,15 +539,15 @@ Outputs:
     Value: !Sub client.${DomainName}
   ServerHostname:
     Value: !Sub server.${DomainName}
-  ServerPrivateIp:
-    Value: !GetAtt Server.PrivateIp
-  ServerTerminalURL:
-    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Server}?region=${AWS::Region}
-  ServerSsmCommand:
-    Value: !Sub aws ssm start-session --target ${Server}
   ClientPrivateIp:
     Value: !GetAtt Client.PrivateIp
+  ServerPrivateIp:
+    Value: !GetAtt Server.PrivateIp
+  ClientSsmCommand:
+    Value: !Sub alias client="aws ssm start-session --target ${Client}"
+  ServerSsmCommand:
+    Value: !Sub alias server="aws ssm start-session --target ${Server}"
   ClientTerminalURL:
     Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Client}?region=${AWS::Region}
-  ClientSsmCommand:
-    Value: !Sub aws ssm start-session --target ${Client}
+  ServerTerminalURL:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Server}?region=${AWS::Region}
