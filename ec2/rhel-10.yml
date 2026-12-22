@@ -17,39 +17,39 @@ Parameters:
 Mappings:
   Rhel10Amis:
     ap-northeast-1:
-      ImageId: ami-00e8676cfe0ef99fc # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-00e8676cfe0ef99fc  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ap-northeast-2:
-      ImageId: ami-048a8d765ba022c06 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-048a8d765ba022c06  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ap-northeast-3:
-      ImageId: ami-0d46d873152396a3e # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-0d46d873152396a3e  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ap-south-1:
-      ImageId: ami-031571d96a523c13c # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-031571d96a523c13c  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ap-southeast-1:
-      ImageId: ami-0b27b9fc2d80a5994 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-0b27b9fc2d80a5994  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ap-southeast-2:
-      ImageId: ami-038d6a7028f193ca3 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-038d6a7028f193ca3  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     ca-central-1:
-      ImageId: ami-095ad753ac5ca236c # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-095ad753ac5ca236c  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     eu-central-1:
-      ImageId: ami-0b348f2105aa435e2 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-0b348f2105aa435e2  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     eu-north-1:
-      ImageId: ami-056c4e476cc25fa6b # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-056c4e476cc25fa6b  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     eu-west-1:
-      ImageId: ami-033a096698c09b8fe # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-033a096698c09b8fe  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     eu-west-2:
-      ImageId: ami-05c207fc20e2df5a5 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-05c207fc20e2df5a5  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     eu-west-3:
-      ImageId: ami-05a5bcc36e34f89d9 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-05a5bcc36e34f89d9  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     sa-east-1:
-      ImageId: ami-0401afbad91b875a9 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-0401afbad91b875a9  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     us-east-1:
-      ImageId: ami-01f2f167c9ddf2023 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-01f2f167c9ddf2023  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     us-east-2:
-      ImageId: ami-0c5f399f75682e739 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-0c5f399f75682e739  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     us-west-1:
-      ImageId: ami-039da497b76cff604 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-039da497b76cff604  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
     us-west-2:
-      ImageId: ami-02931abdb8ff28d82 # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
+      ImageId: ami-02931abdb8ff28d82  # RHEL-10.2.0_HVM-20261201-x86_64-0-Hourly2-GP3
 
 Resources:
   Role:
